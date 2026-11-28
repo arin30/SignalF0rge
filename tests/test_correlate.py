@@ -178,3 +178,9 @@ def test_entity_for_leaves_event_unchanged():
 def test_empty_severity_uses_low_baseline():
     assert severity_score("", 1) == 25
     assert severity_score(" \t", 2) == 27
+
+
+def test_entity_for_empty_preference_uses_default_order():
+    event = {"": "ignored", "user": "alice", "host": "ws-01"}
+    assert entity_for(event, "") == "user:alice"
+    assert entity_for(event, None) == "user:alice"
