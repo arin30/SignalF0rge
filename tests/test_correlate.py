@@ -184,3 +184,9 @@ def test_entity_for_empty_preference_uses_default_order():
     event = {"": "ignored", "user": "alice", "host": "ws-01"}
     assert entity_for(event, "") == "user:alice"
     assert entity_for(event, None) == "user:alice"
+
+
+def test_entity_for_custom_identity_without_standard_fields():
+    event = {"device_id": "sensor-7"}
+    assert entity_for(event, "device_id") == "device_id:sensor-7"
+    assert entity_for(event) == "event:unknown"
