@@ -190,3 +190,11 @@ def test_entity_for_custom_identity_without_standard_fields():
     event = {"device_id": "sensor-7"}
     assert entity_for(event, "device_id") == "device_id:sensor-7"
     assert entity_for(event) == "event:unknown"
+
+
+def test_severity_score_preserves_level_order():
+    levels = ("info", "low", "medium", "high", "critical")
+    for count in (1, 5, 20):
+        scores = [severity_score(level, count) for level in levels]
+        assert scores == sorted(scores)
+    assert len({severity_score(level, 1) for level in levels}) == len(levels)
