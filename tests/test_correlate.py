@@ -198,3 +198,10 @@ def test_severity_score_preserves_level_order():
         scores = [severity_score(level, count) for level in levels]
         assert scores == sorted(scores)
     assert len({severity_score(level, 1) for level in levels}) == len(levels)
+
+
+def test_severity_score_low_and_medium_saturation_boundaries():
+    assert severity_score("low", 38) == 99
+    assert severity_score("low", 39) == 100
+    assert severity_score("medium", 25) == 98
+    assert severity_score("medium", 26) == 100
