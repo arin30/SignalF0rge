@@ -39,7 +39,7 @@ def normalize_record(record: dict) -> Event:
 
 def load_jsonl(path: str | Path) -> list[Event]:
     events = []
-    with Path(path).open("r", encoding="utf-8") as f:
+    with Path(path).open("r", encoding="utf-8-sig") as f:
         for line_no, line in enumerate(f, start=1):
             line = line.strip()
             if not line: continue

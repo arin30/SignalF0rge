@@ -224,3 +224,20 @@ def test_load_jsonl_with_only_blank_lines_returns_no_events(tmp_path):
     path = tmp_path / "blank-only.jsonl"
     path.write_text("\n  \n\t\n", encoding="utf-8")
     assert load_jsonl(path) == []
+
+
+def test_load_jsonl_accepts_utf8_bom(tmp_path):
+    path = tmp_path / "windows-bom.jsonl"
+    record = {"timestamp": "2026-12-02T10:00:00Z", "source_type": "auth", "user": "José"}
+    path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8-sig")
+    events = load_jsonl(path)
+    assert len(events) == 1
+    assert events[0].user == "José"
+
+
+def test_load_jsonl_bom_preserves_physical_error_line(tmp_path):
+    path = tmp_path / "bom-error.jsonl"
+    path.write_text('\n{not-json}\n', encoding="utf-8-sig")
+    with pytest.raises(ValueError) as error:
+        load_jsonl(path)
+    assert f"{path}:2:" in str(error.value)
