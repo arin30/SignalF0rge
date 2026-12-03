@@ -9,7 +9,9 @@ class Rule:
     def source_type(self): return self.data.get("source_type")
 
 def load_rules(path: str | Path) -> list[Rule]:
-    with Path(path).open("r", encoding="utf-8") as f: data = yaml.safe_load(f) or {}
+    with Path(path).open("r", encoding="utf-8") as f: data = yaml.safe_load(f)
+    if data is None:
+        data = {}
     if not isinstance(data, dict):
         raise ValueError("rules.yml must contain a top-level mapping")
     raw_rules = data.get("rules", [])

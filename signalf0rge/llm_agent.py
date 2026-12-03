@@ -85,12 +85,14 @@ def choose_tool(
         data = json.loads(response["choices"][0]["message"]["content"])
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
         raise RuntimeError("LLM returned an invalid planner response") from exc
-    if data.get("done"):
+    if not isinstance(data, dict) or ("done" in data and not isinstance(data["done"], bool)):
+        raise RuntimeError("LLM returned an invalid planner response")
+    if data.get("done") is True:
         return None
     tool = data.get("tool")
     if not isinstance(data.get("arguments", {}), dict):
         raise RuntimeError("LLM returned invalid tool arguments")
-    if tool not in _ALLOWED_TOOLS:
+    if not isinstance(tool, str) or tool not in _ALLOWED_TOOLS:
         raise RuntimeError(f"LLM requested disallowed tool: {tool}")
     reason = data.get("reason", "")
     if not isinstance(reason, str):

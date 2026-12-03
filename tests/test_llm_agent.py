@@ -120,3 +120,24 @@ def test_provider_response_size_is_bounded(monkeypatch):
     monkeypatch.setattr("signalf0rge.llm_agent.urllib.request.urlopen", lambda *_args, **_kwargs: FakeResponse())
     with pytest.raises(RuntimeError, match="exceeds the 1 MiB safety limit"):
         _request_json("test-key", "test-model", {}, "https://example.invalid/v1")
+
+
+@pytest.mark.parametrize("content", [[], None, "done", 1, {"done": "false"}, {"done": 1}, {"tool": []}, {"tool": {}}])
+def test_choose_tool_rejects_malformed_planner_schema(monkeypatch, content):
+    monkeypatch.setattr(
+        "signalf0rge.llm_agent._request_json",
+        lambda *args: {"choices": [{"message": {"content": json.dumps(content)}}]},
+    )
+    case = type("Case", (), {"to_dict": lambda self: {"entity": "alice"}})()
+    with pytest.raises(RuntimeError, match="invalid planner response|disallowed tool"):
+        choose_tool(case, [], "test-key", "test-model")
+
+
+def test_choose_tool_accepts_explicit_false_and_valid_tool(monkeypatch):
+    content = {"done": False, "tool": "get_related_findings", "arguments": {}, "reason": "review"}
+    monkeypatch.setattr(
+        "signalf0rge.llm_agent._request_json",
+        lambda *args: {"choices": [{"message": {"content": json.dumps(content)}}]},
+    )
+    case = type("Case", (), {"to_dict": lambda self: {"entity": "alice"}})()
+    assert choose_tool(case, [], "test-key", "test-model").tool == "get_related_findings"
