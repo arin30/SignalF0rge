@@ -186,3 +186,25 @@ Agent evaluation is scored separately: useful evidence pivots, redundant tool ca
 The biggest thing I want to improve is entity linking. Right now user identity is useful for tying several sources together, but real investigations often need to connect users, hosts, IPs, and sessions even when there is no single shared field.
 
 I also want to add more Windows/Sysmon event types, broader Sigma translation, TAXII retrieval, file-hash indicators, and larger datasets with more normal background activity mixed in with the attack scenarios.
+
+
+### Bounded AI investigations and partial reports
+
+`investigate --llm` now reports `status`, `stop_reason`, and sanitized `errors`
+in its JSON output. Completed evidence pivots survive planner failures and invalid
+tool requests. A partial report keeps the deterministic severity and verdict; it
+is not a claim that the investigation finished.
+
+```sh
+signalf0rge investigate examples/events.jsonl --llm --max-steps 5 --max-evidence-per-step 50
+```
+
+Use your actual telemetry file in place of the example path. Step budgets range
+from 1–10; retained evidence rows per tool range from 1–500. `result_count`
+records the full number of matches while `evidence` contains the bounded preview.
+This bounds rows retained in subsequent planner context, not the size of each row
+or the initial telemetry scan. Stop reasons distinguish model completion, step
+budget exhaustion, repeated tools, planner errors, and rejected tool requests.
+Provider errors are summarized without copying credentials or provider responses
+into the saved report. Existing deterministic investigations remain available
+with `--agent` and require no API key.

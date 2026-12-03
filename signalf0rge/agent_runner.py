@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 from typing import Any
 
@@ -28,6 +28,9 @@ class AgentReport:
     steps: list[AgentStep]
     evidence_summary: str
     recommended_actions: list[str]
+    status: str = "completed"
+    stop_reason: str = "plan_complete"
+    errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -41,24 +44,37 @@ def run_llm_investigation(
     model: str,
     max_steps: int = 5,
     case_history: list[dict[str, Any]] | None = None,
+    max_evidence_per_step: int = 50,
 ) -> AgentReport:
     """Let an LLM choose read-only evidence pivots within strict guardrails."""
     from .llm_agent import choose_tool, execute_decision
     from .case_memory import prior_cases
 
-    if max_steps < 1 or max_steps > 10:
+    if type(max_steps) is not int or max_steps < 1 or max_steps > 10:
         raise ValueError("max_steps must be between 1 and 10")
 
+    if type(max_evidence_per_step) is not int or not 1 <= max_evidence_per_step <= 500:
+        raise ValueError("max_evidence_per_step must be between 1 and 500")
+    status, stop_reason = "partial", "step_budget"
+    errors = []
     steps: list[AgentStep] = []
     memory = prior_cases(case_history or [], case.entity, limit=5)
     seen_calls: set[str] = set()
     for _ in range(max_steps):
         previous = [asdict(step) for step in steps]
-        decision = choose_tool(case, previous, api_key, model, prior_cases=memory)
-        if decision is None:
+        try:
+            decision = choose_tool(case, previous, api_key, model, prior_cases=memory)
+        except RuntimeError:
+            status, stop_reason = "partial", "planner_error"
+            errors.append("Planner failed; completed evidence pivots are preserved.")
             break
-        call_key = f"{decision.tool}:{json.dumps(decision.arguments, sort_keys=True, default=str)}"
+        if decision is None:
+            status, stop_reason = "completed", "planner_done"
+            break
+        arguments = decision.arguments if decision.tool == "search_events" else {"entity": case.entity}
+        call_key = f"{decision.tool}:{json.dumps(arguments, sort_keys=True, default=str).lower()}"
         if call_key in seen_calls:
+            stop_reason = "repeated_tool"
             steps.append(AgentStep(
                 tool=decision.tool,
                 reason="Stopped repeated tool request to avoid an investigation loop.",
@@ -67,13 +83,18 @@ def run_llm_investigation(
             ))
             break
         seen_calls.add(call_key)
-        result = execute_decision(decision, events, findings, case.entity)
+        try:
+            result = execute_decision(decision, events, findings, case.entity)
+        except RuntimeError:
+            stop_reason = "tool_error"
+            errors.append("Tool request rejected; completed evidence pivots are preserved.")
+            break
         steps.append(
             AgentStep(
                 tool=result.tool,
                 reason=decision.reason,
                 result_count=len(result.results),
-                evidence=result.results,
+                evidence=result.results[:max_evidence_per_step],
             )
         )
 
@@ -86,11 +107,13 @@ def run_llm_investigation(
         confidence=case.confidence,
         steps=steps,
         evidence_summary=(
-            f"LLM planner selected {len(steps)} audited tool call(s) returning "
-            f"{evidence_items} evidence item(s), with {len(memory)} bounded prior case(s) available as context. The model cannot execute tools "
+            f"LLM investigation status: {status} ({stop_reason}). Planner recorded {len(steps)} step(s) returning "
+            f"{evidence_items} matching evidence item(s); at most {max_evidence_per_step} rows per step are retained. "
+            f"{len(memory)} bounded prior case(s) were available as context. The model cannot execute tools "
             "outside the read-only allowlist."
         ),
         recommended_actions=case.recommended_actions,
+        status=status, stop_reason=stop_reason, errors=errors,
     )
 
 

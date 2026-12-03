@@ -124,3 +124,55 @@ def test_prior_verdict_does_not_override_current_deterministic_verdict(monkeypat
 
     assert report.verdict == "review"
     assert report.severity == "medium"
+
+
+def test_llm_partial_report_preserves_evidence_after_planner_failure(monkeypatch):
+    from signalf0rge.llm_agent import LLMDecision
+    calls = iter([LLMDecision("get_related_findings", {}, "establish evidence"), RuntimeError("secret")])
+    def choose(*args, **kwargs):
+        result = next(calls)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    monkeypatch.setattr("signalf0rge.llm_agent.choose_tool", choose)
+    findings = [_finding()]
+    report = run_llm_investigation(investigate(findings)[0], [], findings, "key", "model")
+    assert report.status == "partial"
+    assert report.stop_reason == "planner_error"
+    assert report.steps[0].result_count == 1
+    assert "secret" not in str(report.to_dict())
+
+
+def test_llm_evidence_budget_bounds_next_planner_context(monkeypatch):
+    from signalf0rge.llm_agent import LLMDecision
+    contexts = []
+    def choose(case, previous, *args, **kwargs):
+        contexts.append(previous)
+        return LLMDecision("search_events", {"field": "user", "value": "alice"}, "pivot") if not previous else None
+    monkeypatch.setattr("signalf0rge.llm_agent.choose_tool", choose)
+    findings = [_finding()]
+    events = [Event(datetime(2026, 10, 20, 10), "auth", user="alice") for _ in range(20)]
+    report = run_llm_investigation(investigate(findings)[0], events, findings, "key", "model", max_evidence_per_step=3)
+    assert report.status == "completed"
+    assert report.steps[0].result_count == 20
+    assert len(report.steps[0].evidence) == 3
+    assert len(contexts[1][0]["evidence"]) == 3
+
+
+def test_llm_stops_equivalent_entity_tools_with_different_arguments(monkeypatch):
+    from signalf0rge.llm_agent import LLMDecision
+    decisions = iter([LLMDecision("map_attack", {"ignored": n}, "pivot") for n in range(5)])
+    monkeypatch.setattr("signalf0rge.llm_agent.choose_tool", lambda *a, **kw: next(decisions))
+    findings = [_finding()]
+    report = run_llm_investigation(investigate(findings)[0], [], findings, "key", "model")
+    assert report.stop_reason == "repeated_tool"
+    assert len(report.steps) == 2
+
+
+def test_llm_budget_exhaustion_is_explicit(monkeypatch):
+    from signalf0rge.llm_agent import LLMDecision
+    monkeypatch.setattr("signalf0rge.llm_agent.choose_tool", lambda *a, **kw: LLMDecision("map_attack", {}, "pivot"))
+    findings = [_finding()]
+    report = run_llm_investigation(investigate(findings)[0], [], findings, "key", "model", max_steps=1)
+    assert report.status == "partial"
+    assert report.stop_reason == "step_budget"

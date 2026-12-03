@@ -49,6 +49,8 @@ def main():
     inv.add_argument("--out", default="output/investigations.json")
     inv.add_argument("--agent", action="store_true", help="Run read-only investigation tools for each case")
     inv.add_argument("--llm", action="store_true", help="Let an LLM choose investigation tool calls")
+    inv.add_argument("--max-steps", type=int, choices=range(1, 11), default=5, help="Maximum LLM planning turns")
+    inv.add_argument("--max-evidence-per-step", type=int, choices=range(1, 501), default=50, help="Maximum evidence rows retained per LLM tool call")
     inv.add_argument("--model", default="gpt-5-mini", help="OpenAI-compatible model name")
     inv.add_argument("--narrative", action="store_true", help="Generate evidence-cited LLM incident narratives")
     inv.add_argument("--html", help="Write an offline HTML investigation dashboard to this path")
@@ -91,7 +93,7 @@ def main():
                 payload = [generate_narrative(case, findings, api_key, args.model).to_dict() for case in cases]
             else:
                 reports = [
-                    run_llm_investigation(case, events, findings, api_key, args.model, case_history=history)
+                    run_llm_investigation(case, events, findings, api_key, args.model, case_history=history, max_steps=args.max_steps, max_evidence_per_step=args.max_evidence_per_step)
                     for case in cases
                 ]
                 payload = [report.to_dict() for report in reports]
